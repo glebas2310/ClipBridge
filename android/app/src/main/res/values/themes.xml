@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.ClipBridge" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121418</item>
+        <item name="android:colorAccent">#65E6C3</item>
+        <item name="android:navigationBarColor">#121418</item>
+        <item name="android:statusBarColor">#121418</item>
+    </style>
+    <style name="Theme.Quick" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">#1C2025</item>
+        <item name="android:colorAccent">#65E6C3</item>
+    </style>
+</resources>

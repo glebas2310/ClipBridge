@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ApplicationIcon>ClipBridge.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.1.0</Version>
+    <Company>ClipBridge</Company>
+    <Description>Локальный буфер обмена и передача файлов</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bridge.Core/Bridge.Core.csproj" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <Resource Include="ClipBridge.ico" />
+    <InternalsVisibleTo Include="DesktopChecks" />
+  </ItemGroup>
+</Project>

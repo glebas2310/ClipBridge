@@ -1,0 +1,24 @@
+<Window x:Class="ClipBridge.PairDialog" Title="Подключение · ClipBridge"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Width="422" SizeToContent="Height" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Style="{StaticResource WindowStyle}" ResizeMode="NoResize" WindowStyle="None">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="45" ResizeBorderThickness="0" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
+ <Border CornerRadius="8" Padding="27" BorderThickness="1" BorderBrush="#3D444C">
+  <StackPanel>
+   <TextBlock FontWeight="SemiBold" FontSize="22" Text="Подключить телефон?"/>
+   <TextBlock Margin="0,15,0,7" x:Name="PhoneName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="16"/>
+   <TextBlock TextWrapping="Wrap" Style="{StaticResource Hint}" Text="Проверьте, что код на телефоне совпадает. Если вы не запрашивали подключение, отклоните его."/>
+   <Border CornerRadius="10" Background="{StaticResource Panel}" Margin="0,17,0,16" Padding="0,12">
+    <TextBlock x:Name="Code" Foreground="{StaticResource Mint}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="34" HorizontalAlignment="Center"/>
+   </Border>
+   <TextBlock TextWrapping="Wrap" Style="{StaticResource Hint}" Text="Устройство получит доступ к новым текстам и изображениям в буфере обмена и сможет передавать файлы. Доступ можно отозвать в разделе «Устройства»."/>
+   <UniformGrid Columns="2" Margin="0,23,0,0">
+    <Button Content="Отклонить" Margin="0,0,5,0" IsCancel="True" IsDefault="True"/>
+    <Button Content="Подключить" Margin="5,0,0,0" Name="Allow" Style="{StaticResource Primary}" Click="Accept" IsEnabled="False"/>
+   </UniformGrid>
+  </StackPanel>
+ </Border>
+</Window>
