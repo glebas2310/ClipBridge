@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private Forms.NotifyIcon? _tray;
     private Forms.ToolStripMenuItem? _trayPause;
     private PairDialog? _pair;
+    private BluetoothListener? _bluetooth;
     private string? _selectedAddress, _qr;
     private bool _closing;
     private record HistoryRow(Clip Content, string Preview, string Details);
@@ -63,6 +64,7 @@ public partial class MainWindow : Window
         _clipboard.Start();
         CreateTray();
         _server.Start();
+        if (_prefs.Bluetooth && !diagnostic) _ = SetBluetooth(true);
         Refresh();
         if (!diagnostic && (!tray || Banner.Visibility == Visibility.Visible)) Restore();
     }
@@ -118,7 +120,7 @@ public partial class MainWindow : Window
         {
             ActiveName.Text = phone.Name;
             string latency = phone.LatencyMs is int ms ? $"  ·  {ms} мс" : "";
-            ActiveNetwork.Text = $"{phone.Network}  ·  {phone.Ip}{latency}";
+            ActiveNetwork.Text = phone.Network + (phone.Ip.Length > 0 ? "  ·  " + phone.Ip : "") + latency;
             SyncText.Text = send ? "Буфер синхронизируется" : status;
         }
         var peers = _server.Peers.Select(p => new TrustRow(p.Id, p.Name,
@@ -251,6 +253,42 @@ public partial class MainWindow : Window
     {
         _history.Clear();
         RefreshHistory();
+    }
+
+    private async void ChangeBluetooth(object sender, RoutedEventArgs e)
+    {
+        await SetBluetooth(BluetoothToggle.IsChecked == true);
+        if (_closing) return;
+        _prefs.Bluetooth = _bluetooth != null;
+        Save();
+    }
+
+    private async Task SetBluetooth(bool enabled)
+    {
+        _bluetooth?.Dispose();
+        _bluetooth = null;
+        BluetoothToggle.IsChecked = enabled;
+        if (!enabled)
+        {
+            BluetoothHint.Text = "Если VPN мешает соединению по Wi-Fi, свяжите устройства в настройках Bluetooth.";
+            return;
+        }
+        BluetoothToggle.IsEnabled = false;
+        BluetoothHint.Text = "Подготовка Bluetooth…";
+        try
+        {
+            _bluetooth = new BluetoothListener(_server.ServeBluetoothAsync);
+            await _bluetooth.StartAsync();
+            BluetoothHint.Text = "Приём включён. После сопряжения в системе выберите этот ПК в ClipBridge на телефоне.";
+        }
+        catch (Exception)
+        {
+            _bluetooth?.Dispose();
+            _bluetooth = null;
+            BluetoothToggle.IsChecked = false;
+            BluetoothHint.Text = "Не удалось запустить Bluetooth. Проверьте, включён ли адаптер, и повторите попытку.";
+        }
+        finally { BluetoothToggle.IsEnabled = true; }
     }
 
     private void SavePreferences(object sender, RoutedEventArgs e)
@@ -387,6 +425,8 @@ public partial class MainWindow : Window
 
     internal void Cleanup()
     {
+        _bluetooth?.Dispose();
+        _bluetooth = null;
         if (_closing) return;
         _closing = true;
         _pair?.Close();

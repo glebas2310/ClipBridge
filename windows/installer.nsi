@@ -9,10 +9,10 @@ InstallDir "$LOCALAPPDATA\Programs\ClipBridge"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 16
-VIProductVersion "1.1.0.0"
+VIProductVersion "1.2.0.0"
 VIAddVersionKey "ProductName" "ClipBridge"
 VIAddVersionKey "FileDescription" "Установка ClipBridge"
-VIAddVersionKey "FileVersion" "1.1.0"
+VIAddVersionKey "FileVersion" "1.2.0"
 VIAddVersionKey "LegalCopyright" "ClipBridge"
 !define MUI_ICON "ClipBridge\ClipBridge.ico"
 !define MUI_UNICON "ClipBridge\ClipBridge.ico"
@@ -32,7 +32,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall-ClipBridge.exe"
   CreateShortcut "$SMPROGRAMS\ClipBridge.lnk" "$INSTDIR\ClipBridge.exe"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "ClipBridge"
-  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "1.1.0"
+  WriteRegStr HKCU "${UNINST}" "DisplayVersion" "1.2.0"
   WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\ClipBridge.exe"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall-ClipBridge.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1

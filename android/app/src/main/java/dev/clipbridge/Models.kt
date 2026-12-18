@@ -3,6 +3,8 @@ package dev.clipbridge
 import android.net.Uri
 import java.io.File
 
+data class ConnectionProblem(val detail: String, val lan: Boolean = false)
+
 data class LinkState(
     val status: String = "Отключено",
     val peer: String = "",
@@ -15,6 +17,7 @@ data class LinkState(
     val names: Map<String, String> = emptyMap(),
     val paused: Boolean = false,
     val remotePaused: Boolean = false,
+    val problem: ConnectionProblem? = null,
     val transport: String = "Локальная сеть"
 )
 

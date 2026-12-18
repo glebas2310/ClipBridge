@@ -4,7 +4,7 @@
 
 ## Windows x64
 
-Нужны Windows 10/11 x64 и .NET SDK 10 с поддержкой WPF. Сборка проверена на SDK 10.0.405.
+Нужны Windows 10 (1809 или новее) либо Windows 11 x64 и .NET SDK 10 с поддержкой WPF. Сборка проверена на SDK 10.0.405. Для Bluetooth используется WinRT. Ссылки Windows SDK загружаются при восстановлении проекта.
 
 ```powershell
 dotnet run --project tests/DesktopChecks -c Release
@@ -49,9 +49,12 @@ $lib = (Resolve-Path "$HOME\.gradle\wrapper\dists\gradle-8.10.2-bin\*\gradle-8.1
 .\tests\Interop\run.ps1 -Lib $lib -Large
 .\tests\AndroidSession\run.ps1 -Lib $lib -Large
 dotnet run --project tests/Discovery
+dotnet run --project tests/Discovery -- --bluetooth
 ```
 
 Параметр `-Large` включает передачу больше 1 ГиБ. Используйте локальный диск с запасом в несколько ГиБ для временных файлов. Без параметра проверка выполняется на меньших данных. Если задан `GRADLE_USER_HOME`, скорректируйте путь к `lib`. Скрипты используют компилятор Kotlin из дистрибутива Gradle и проверяют SHA-256 пакета `org.json`.
+
+Проверка `--bluetooth` требует включённого Bluetooth-адаптера на Windows. На время теста выключите приём по Bluetooth в ClipBridge на ПК. Тест дважды регистрирует и снимает службу без обмена данными. В CI выполняется проверка тех же адаптеров потоков на loopback.
 
 Опционально проверьте QR с помощью ZXing после сборки Android на компьютере с локальным IPv4. Файлы отрисовки содержат имя компьютера и сетевой адрес, не добавляйте их в репозиторий.
 

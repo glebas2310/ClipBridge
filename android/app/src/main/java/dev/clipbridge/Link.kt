@@ -2,7 +2,6 @@ package dev.clipbridge
 
 import android.content.Context
 import android.net.Uri
-import android.net.ConnectivityManager
 import android.os.Build
 import java.io.IOException
 import java.security.KeyStore
@@ -10,7 +9,19 @@ import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLHandshakeException
+
+internal data class Destination(val address: String, val bluetooth: Boolean = false)
+
+// Bluetooth is an opt-in transport. Never try a new device just because Wi-Fi failed.
+internal fun destinations(
+    addresses: List<String>, chosenRadio: String?, savedRadio: String?, auto: Boolean
+): List<Destination> {
+    if (chosenRadio != null) return listOf(Destination(chosenRadio, true))
+    val lan = addresses.distinct().take(if (auto && savedRadio != null) 3 else 4).map { Destination(it) }
+    return if (auto && savedRadio != null) lan + Destination(savedRadio, true) else lan
+}
 
 /**
  * One active computer. UI methods only mutate local state and start background work.
@@ -31,6 +42,8 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
 
     private var pin = prefs.getString("pin", null)
     private var ip = prefs.getString("ip", "").orEmpty()
+    private var savedRadio = prefs.getString("bluetooth", null)
+    private var problem: ConnectionProblem? = null
     private var peer = prefs.getString("peer", "").orEmpty()
     private var namespace = prefs.getString("namespace", null)
     @Volatile private var store: TransferStore? = null
@@ -40,7 +53,7 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
     private var state = LinkState()
     private var started = false
     private var remotePaused = false
-    private var candidate: CompletableFuture<Pair<String, Route>>? = null
+    private var candidate: CompletableFuture<Pair<Destination, Route>>? = null
     private var cursor = 0
     private var wire: Wire? = null
     private var pending: ScheduledFuture<*>? = null
@@ -82,6 +95,21 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
         comparison?.complete(yes)
     }
 
+    @Synchronized fun connectBluetooth(address: String) {
+        if (!started) start()
+        reset()
+        idle()
+        schedule(radio = address)
+    }
+
+    @Synchronized fun retry() {
+        if (started && pin != null && !state.online && state.code == null) {
+            reset()
+            idle()
+            schedule()
+        }
+    }
+
     @Synchronized fun forget() {
         reset()
         val oldStore = store
@@ -90,6 +118,7 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
         namespace = null
         peer = ""
         ip = ""
+        savedRadio = null
         pin = null
         prefs.edit().clear().putBoolean("paused", paused).apply()
         if (oldNamespace != null) storage.execute {
@@ -155,7 +184,8 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
             !started -> "Отключено"
             pin == null -> "Нет подключения"
             else -> "Поиск компьютера"
-        }, peer = peer, ip = ip, trusted = pin != null, nearby = state.nearby, names = state.names, paused = paused
+        }, peer = peer, ip = ip, trusted = pin != null, nearby = state.nearby, names = state.names,
+        problem = problem, paused = paused
     ))
 
     @Synchronized private fun discovered(names: Map<String, String>) {
@@ -173,6 +203,7 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
 
     private fun reset() {
         generation++
+        problem = null
         candidate?.cancel(false)
         comparison?.complete(false)
         pending?.cancel(false)
@@ -186,28 +217,35 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
         wire = null
     }
 
-    private fun schedule(delay: Long = 0, address: String? = null, expected: String? = pin, qr: Boolean = false) {
+    private fun schedule(delay: Long = 0, address: String? = null, expected: String? = pin,
+                         qr: Boolean = false, radio: String? = null) {
         val token = generation
-        pending = runner.schedule({ attempt(token, address, expected, qr) }, delay, TimeUnit.SECONDS)
+        pending = runner.schedule({ attempt(token, address, expected, qr, radio) }, delay, TimeUnit.SECONDS)
     }
 
     /** Only the winner of a pinned handshake race sends a signed identity. */
-    private fun race(token: Long, addresses: List<String>, expected: String?): Pair<String, Route> {
+    private fun race(token: Long, addresses: List<Destination>, expected: String?): Pair<Destination, Route> {
         require(addresses.isNotEmpty())
-        val result = CompletableFuture<Pair<String, Route>>()
+        val result = CompletableFuture<Pair<Destination, Route>>()
+        val primary = AtomicReference<Exception>()
         synchronized(this) {
             check(token == generation)
             candidate = result
         }
         val cancelled = AtomicBoolean(false)
         val left = AtomicInteger(addresses.size)
-        addresses.forEach { target ->
+        addresses.forEachIndexed { index, target ->
             dialers.execute {
                 try {
-                    val connection = dial(app, target, expected, cancelled)
+                    if (target.bluetooth && index > 0) Thread.sleep(350)
+                    if (cancelled.get()) return@execute
+                    val connection = if (target.bluetooth)
+                        dialBluetooth(app, target.address, expected, cancelled, timer)
+                    else dial(app, discovery, target.address, expected, cancelled)
                     if (!result.complete(target to connection)) connection.wire.close()
                 } catch (e: Exception) {
-                    if (left.decrementAndGet() == 0) result.completeExceptionally(e)
+                    if (index == 0) primary.set(e)
+                    if (left.decrementAndGet() == 0) result.completeExceptionally(primary.get() ?: e)
                 }
             }
         }
@@ -236,17 +274,18 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
         return accepted
     }
 
-    private fun attempt(token: Long, address: String?, expected: String?, qr: Boolean) {
+    private fun attempt(token: Long, address: String?, expected: String?, qr: Boolean, radio: String?) {
         var connection: Wire? = null
         var active: Session? = null
-        val pair = address != null
+        val pair = address != null || radio != null
         var wasOnline = false
         try {
             val targets = synchronized(this) {
                 if (token != generation || !started) return
                 pending = null
-                update(state.copy(status = "Подключение", ip = address ?: ip))
-                if (address != null) {
+                update(state.copy(status = if (radio == null) "Подключение" else "Подключение по Bluetooth",
+                    ip = address ?: ip))
+                val addresses = if (radio != null) emptyList() else if (address != null) {
                     // A QR authenticates the certificate even if a different LAN adapter wins.
                     if (qr && expected != null) (listOf(address) + state.nearby).distinct().take(4)
                     else listOf(address)
@@ -255,10 +294,12 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
                     // Always try the last good route. Rotate the remaining slots
                     // so a trusted computer cannot be starved by earlier NSD replies.
                     val others = state.nearby.filter { it != ip }
-                    val batch = List(minOf(3, others.size)) { others[(cursor + it) % others.size] }
-                    cursor = if (others.size > 3) (cursor + 3) % others.size else 0
+                    val slots = if (savedRadio == null) 3 else 2
+                    val batch = List(minOf(slots, others.size)) { others[(cursor + it) % others.size] }
+                    cursor = if (others.size > slots) (cursor + slots) % others.size else 0
                     (listOf(ip) + batch).filter { it.isNotEmpty() }
                 }
+                destinations(addresses, radio, savedRadio, !pair)
             }
             val (host, route) = race(token, targets, expected)
             val client = route.wire
@@ -267,6 +308,9 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
                 if (token != generation) return
                 wire = client
                 candidate = null
+                problem = null
+                update(state.copy(ip = if (host.bluetooth) "" else host.address,
+                    transport = route.transport, problem = null))
             }
             client.socket.soTimeout = if (pair) 90_000 else 12_000
             val name = client.authenticate(pair, deviceIdentity(), Build.MODEL) { pc, code ->
@@ -277,16 +321,17 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
                 if (token != generation) return
                 pin = client.pin
                 peer = name
-                ip = host
+                if (host.bluetooth) savedRadio = host.address else ip = host.address
                 val directory = namespace ?: UUID.randomUUID().toString()
                 namespace = directory
                 prefs.edit().putString("pin", pin).putString("peer", peer).putString("ip", ip)
+                    .putString("bluetooth", savedRadio)
                     .putString("namespace", directory).apply()
                 files = store ?: TransferStore(app, directory, callbacks).also {
                     store = it
                     storage.execute { it.cleanup() }
                 }
-                update(state.copy(peer = name, ip = host, trusted = true, code = null,
+                update(state.copy(peer = name, trusted = true, code = null,
                     transport = route.transport))
             }
             val link = Session(client, files, callbacks, control, upload, storage, timer,
@@ -306,15 +351,19 @@ class Link(context: Context, private val callbacks: LinkCallbacks) {
             }
             link.run()
         } catch (e: Exception) {
-            if (token == generation && pair && !wasOnline) {
-                callbacks.error(when (e) {
-                    is LinkFailure -> e.message ?: "Сопряжение не удалось"
-                    is SSLHandshakeException -> "Не удалось проверить сертификат ПК"
-                    is TimeoutException -> "Время подтверждения истекло"
-                    else -> if (app.getSystemService(ConnectivityManager::class.java).vpnActive())
-                        "Нет ответа от ПК. Проверьте, разрешает ли VPN доступ к локальной сети."
-                    else "Нет ответа от ПК. Проверьте адрес, локальную сеть и брандмауэр."
-                })
+            synchronized(this) {
+                if (token == generation && !wasOnline) {
+                    val detail = when (e) {
+                        is LinkFailure -> e.message ?: "Сопряжение не удалось"
+                        is NetworkIssue -> e.report
+                        is SSLHandshakeException -> "Не удалось проверить сертификат ПК"
+                        is TimeoutException -> "Время подтверждения истекло"
+                        is SecurityException -> "Android запретил доступ. Проверьте разрешения ClipBridge."
+                        else -> if (connection != null) "Соединение установлено, но подтверждение не завершено."
+                            else "Не удалось открыть соединение. Проверьте доступность компьютера."
+                    }
+                    problem = ConnectionProblem(detail, e is NetworkIssue)
+                }
             }
         } finally {
             runCatching { active?.close() ?: connection?.close() }

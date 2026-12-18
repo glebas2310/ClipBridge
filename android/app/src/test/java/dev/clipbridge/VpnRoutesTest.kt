@@ -2,6 +2,7 @@ package dev.clipbridge
 
 import android.net.IpPrefix
 import android.net.LinkProperties
+import android.net.LinkAddress
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import org.junit.Assert.*
@@ -14,6 +15,7 @@ import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.IOException
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import javax.net.ssl.SSLHandshakeException
 
 @RunWith(RobolectricTestRunner::class)
@@ -46,6 +48,44 @@ class VpnRoutesTest {
     @Test fun defaultRouteAndWrongSubnetAreNotLanCandidates() {
         assertNull(lanPath(wifi, caps(false), links("0.0.0.0/0"), pc))
         assertNull(lanPath(wifi, caps(false), links("192.168.13.0/24"), pc))
+    }
+
+    private fun withAddress(ip: String, prefix: Int) = LinkProperties().apply {
+        val constructor = LinkAddress::class.java.getConstructor(InetAddress::class.java, Int::class.javaPrimitiveType)
+        LinkProperties::class.java.getMethod("addLinkAddress", LinkAddress::class.java)
+            .invoke(this, constructor.newInstance(InetAddress.getByName(ip), prefix))
+    }
+
+    @Test fun chooseWifiSourceFromAddressEvenWithoutRouteList() {
+        val props = withAddress("192.168.12.12", 24)
+        assertEquals(LanPath(wifi, "Wi-Fi", 24, localAddress("192.168.12.12")),
+            lanPath(wifi, caps(false), props, pc))
+        assertNull(lanPath(wifi, caps(true), props, pc))
+        assertNull(lanPath(wifi, caps(false), props, localAddress("192.168.13.12")))
+        assertNull(lanPath(wifi, caps(false), props, localAddress("192.168.12.12")))
+    }
+
+    @Test fun respectNonBytePrefixesAndNeverUseDefaultAsSource() {
+        assertNotNull(lanPath(wifi, caps(false), withAddress("192.168.12.7", 28), pc))
+        assertNull(lanPath(wifi, caps(false), withAddress("192.168.12.17", 28), pc))
+        assertNull(lanPath(wifi, caps(false), withAddress("192.168.12.17", 0), pc))
+    }
+
+    @Test fun showOnlySafeCausesForFailedRoutes() {
+        assertEquals("доступ запрещён системой", socketProblem(SecurityException("private")))
+        assertEquals("истекло время ожидания", socketProblem(SocketTimeoutException("secret")))
+        assertFalse(socketProblem(IOException("192.168.1.16 secret")).contains("secret"))
+    }
+
+    @Test fun bluetoothOnlyAfterOptInAndNeverForAnExplicitLanTarget() {
+        val wifi = listOf("192.168.12.18")
+        val lan = Destination(wifi.first())
+        val radio = Destination("paired", true)
+        assertEquals(listOf(lan), destinations(wifi, null, null, true))
+        assertEquals(listOf(lan), destinations(wifi, null, "paired", false))
+        assertEquals(listOf(radio), destinations(wifi, "paired", null, false))
+        assertEquals(listOf(lan, radio), destinations(wifi, null, "paired", true))
+        assertEquals(listOf(radio), destinations(emptyList(), null, "paired", true))
     }
 
     @Test fun preferMostSpecificRouteAndUseSystemOnPolicyFailure() {

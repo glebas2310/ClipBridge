@@ -107,7 +107,10 @@
        <TextBlock Style="{StaticResource Glyph}" Text="&#xE839;" Foreground="{StaticResource Muted}" Margin="0,0,9,0"/>
        <TextBlock x:Name="AddressLabel" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
       </DockPanel>
-      <TextBlock Text="Доверенные устройства" Style="{StaticResource Section}" Margin="0,33,0,10"/>
+      <CheckBox x:Name="BluetoothToggle" Content="Принимать по Bluetooth" Margin="0,18,0,0" Click="ChangeBluetooth"/>
+      <TextBlock x:Name="BluetoothHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,7,0,0"
+        Text="Если VPN мешает соединению по Wi-Fi, свяжите устройства в настройках Bluetooth."/>
+      <TextBlock Text="Доверенные устройства" Style="{StaticResource Section}" Margin="0,25,0,10"/>
       <TextBlock x:Name="EmptyTrust" Text="После первого подключения телефон будет подключаться автоматически." Style="{StaticResource Hint}"/>
       <ItemsControl x:Name="TrustList">
        <ItemsControl.ItemTemplate><DataTemplate>

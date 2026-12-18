@@ -1,5 +1,9 @@
 package dev.clipbridge
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -186,7 +190,7 @@ fun Phone(
                         Text("Подтвердите подключение, только если на компьютере показан тот же код.")
                         Text(code.chunked(3).joinToString(" "), color = Mint, fontFamily = FontFamily.Monospace,
                             fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                        Note(status.ip)
+                        Note(status.ip.ifBlank { status.transport })
                     }
                 },
                 confirmButton = { Button({ app.link.confirm(true) }) { Text("Совпадает") } },
@@ -239,13 +243,16 @@ fun Phone(
             Block {
                 Icon(painterResource(R.drawable.computer), null, Modifier.size(34.dp), tint = Mint)
                 Text(state.peer.ifBlank { "Компьютер" }, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                Note(state.transport + " · " + state.ip)
+                if (state.online) Note(listOf(state.transport, state.ip).filter { it.isNotBlank() }.joinToString(" · "))
+                else if (state.ip.isNotBlank()) Note(state.ip)
             }
-            Action("Отправить из буфера", R.drawable.send, app.ready) {
-                app.message = app.sendCurrent(true)
+            if (state.online) {
+                Action("Отправить из буфера", R.drawable.send, app.ready) {
+                    app.message = app.sendCurrent(true)
+                }
+                OutlinedButton(onClick = { files(); pick() }, enabled = app.ready,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Выбрать файлы") }
             }
-            OutlinedButton(onClick = { files(); pick() }, enabled = app.ready,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Выбрать файлы") }
         } else {
             Block {
                 Text("Связать с компьютером", fontSize = 21.sp, fontWeight = FontWeight.Medium)
@@ -255,6 +262,17 @@ fun Phone(
             }
         }
         if (!state.online) {
+            state.problem?.let { problem ->
+                Block {
+                    Text("Не удалось подключиться", color = Warm, fontWeight = FontWeight.Medium)
+                    Note(problem.detail)
+                    if (problem.lan) {
+                        Note("Если вы меняли список приложений в VPN, переподключите VPN. Для связи без Wi-Fi используйте Bluetooth.")
+                    }
+                    if (state.trusted) TextButton({ app.link.retry() }) { Text("Повторить сейчас") }
+                }
+            }
+            BluetoothPicker(app)
             if (state.nearby.isNotEmpty()) {
                 Subheading("В локальной сети")
                 state.nearby.forEach { address ->
@@ -291,6 +309,61 @@ fun Phone(
             }
         }
         if (state.trusted && !state.online) TextButton(revoke) { Text("Забыть компьютер", color = Palette.error) }
+    }
+}
+
+@Composable private fun BluetoothPicker(app: BridgeApp) {
+    var devices by remember { mutableStateOf<List<PairedDevice>?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    fun choose() {
+        notice = null
+        devices = try {
+            app.pairedComputers()
+        } catch (e: LinkFailure) {
+            notice = e.message
+            emptyList()
+        } catch (_: Exception) {
+            notice = "Не удалось открыть список сопряжённых устройств. Проверьте доступ к Bluetooth."
+            emptyList()
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) choose() else app.message = "Для Bluetooth нужен доступ к устройствам поблизости."
+    }
+    OutlinedButton(onClick = {
+        if (Build.VERSION.SDK_INT >= 31 && !app.canConnectBluetooth())
+            permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        else choose()
+    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Text("Подключить по Bluetooth")
+    }
+    devices?.let { paired ->
+        AlertDialog(
+            onDismissRequest = { devices = null },
+            title = { Text("Компьютер по Bluetooth") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Note(notice ?: "В ClipBridge на ПК включите «Принимать по Bluetooth». Затем выберите сопряжённый компьютер.")
+                    if (paired.isEmpty() && notice == null) Note("Сначала свяжите телефон с ПК в настройках Bluetooth.")
+                    LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                        items(paired) { computer ->
+                            TextButton({
+                                devices = null
+                                app.link.connectBluetooth(computer.address)
+                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                                Text(computer.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({
+                devices = null
+                runCatching { app.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { app.message = "Откройте настройки Bluetooth на телефоне." }
+            }) { Text("Настройки Bluetooth") } },
+            dismissButton = { TextButton({ devices = null }) { Text("Закрыть") } }
+        )
     }
 }
 

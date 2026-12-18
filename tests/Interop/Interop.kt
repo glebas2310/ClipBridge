@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
-import javax.net.ssl.SSLSocket
+import java.net.Socket
 import kotlin.random.Random
 
 private fun Wire.next(type: String, other: String? = null): JSONObject {
@@ -27,7 +27,7 @@ fun main(args: Array<String>) {
         writer.write(cmd + "\n")
         writer.flush()
         val got = reader.readLine()
-        if (cmd == "restart") {
+        if (cmd == "restart" || cmd == "serial") {
             port = got.toInt()
             return
         }
@@ -35,12 +35,12 @@ fun main(args: Array<String>) {
     }
     val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     var pin: String? = null
-    fun open(expected: String? = pin): Wire {
-        val socket = CertificatePin(expected).context().socketFactory.createSocket("127.0.0.1", port) as SSLSocket
-        socket.soTimeout = 20000
+    fun open(expected: String? = pin, serial: Boolean = false): Wire {
+        val socket = Socket("127.0.0.1", port)
         socket.tcpNoDelay = true
-        socket.startHandshake()
-        return Wire(socket)
+        val raw = if (serial) serialSocket(socket.getInputStream(), socket.getOutputStream(), socket::close)
+            else socket
+        return secureChannel(raw, "127.0.0.1", expected).also { it.socket.soTimeout = 20000 }
     }
     fun login(pair: Boolean = false, pending: Boolean = false): Wire {
         val c = open()
@@ -56,6 +56,7 @@ fun main(args: Array<String>) {
     try {
         port = reader.readLine().toInt()
         check(runCatching { open("0".repeat(64)).close() }.isFailure)
+        check(runCatching { open("0".repeat(64), serial = true).close() }.isFailure)
         open().use { check(runCatching { it.authenticate(false, key, "Unknown") { _, _ -> false } }.exceptionOrNull() is LinkFailure) }
         var rejectedCode = false
         open().use { check(runCatching { it.authenticate(true, key, "Rejected") { _, code ->
@@ -165,9 +166,11 @@ fun main(args: Array<String>) {
         c.close()
         command("disconnected")
         command("stats", "60 1 1 1")
-        val coupled = open()
+        command("serial")
+        val coupled = open(serial = true)
         coupled.authenticate(false, key, "Interop") { _, _ -> false }
         duplex(coupled) { command("batch") }
+        println("PASS TLS over Android serial and Windows WinRT adapters (loopback)")
         command("disconnected")
         command("stats", "61 4 4 1")
         command("revoke")

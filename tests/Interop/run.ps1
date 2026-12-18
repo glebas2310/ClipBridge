@@ -16,7 +16,7 @@ if ((Get-FileHash "$tools\json.jar").Hash -ne "3EA61B2A06E31EDF1C91134FE9106B0EB
 if ($LASTEXITCODE) { throw "Windows compilation failed" }
 $cp = "$tools\json.jar;$Lib\kotlin-stdlib-1.9.24.jar"
 $source = "$root\android\app\src\main\java\dev\clipbridge"
-& $Java -cp "$Lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $cp -d "$tools\test.jar" "$source\Wire.kt" "$source\Session.kt" "$source\Transfer.kt" "$PSScriptRoot\Interop.kt" "$PSScriptRoot\Duplex.kt"
+& $Java -cp "$Lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $cp -d "$tools\test.jar" "$source\Wire.kt" "$source\StreamBridge.kt" "$source\Session.kt" "$source\Transfer.kt" "$PSScriptRoot\Interop.kt" "$PSScriptRoot\Duplex.kt"
 if ($LASTEXITCODE) { throw "Kotlin compilation failed" }
-& $Java -Xmx192m -cp "$tools\test.jar;$cp" dev.clipbridge.InteropKt $Dotnet "$PSScriptRoot\bin\Release\net10.0-windows\Interop.dll" $Large.IsPresent
+& $Java -Xmx192m -cp "$tools\test.jar;$cp" dev.clipbridge.InteropKt $Dotnet "$PSScriptRoot\bin\Release\net10.0-windows10.0.17763.0\Interop.dll" $Large.IsPresent
 if ($LASTEXITCODE) { throw "Interop failure" }

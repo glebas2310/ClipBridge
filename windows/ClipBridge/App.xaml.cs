@@ -104,6 +104,7 @@ internal sealed class Preferences
     public bool CopyFiles { get; set; }
     public bool Notify { get; set; } = true;
     public bool Hotkeys { get; set; } = true;
+    public bool Bluetooth { get; set; }
 
     public static Preferences Load()
     {

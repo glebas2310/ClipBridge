@@ -96,31 +96,48 @@ public sealed partial class BridgeServer
             try
             {
                 var client = await _listener.AcceptTcpClientAsync(ct);
-                var remote = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
-                if (!LanAdapter.Local(remote) || (!_advertise && !IPAddress.IsLoopback(remote)) || !_slots.Wait(0))
-                {
-                    client.Dispose();
-                    continue;
-                }
-                _ = Handle(client, remote.ToString(), ct);
+                _ = ServeTcp(client, ct);
             }
             catch (Exception) when (ct.IsCancellationRequested) { break; }
             catch (SocketException) { await Task.Delay(1000); }
         }
     }
 
-    async Task Handle(TcpClient client, string ip, CancellationToken stop)
+    async Task ServeTcp(TcpClient client, CancellationToken ct)
+    {
+        using (client)
+        {
+            try
+            {
+                var remote = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
+                if (!LanAdapter.Local(remote) || (!_advertise && !IPAddress.IsLoopback(remote))) return;
+                client.NoDelay = true;
+                string local = ((IPEndPoint)client.Client.LocalEndPoint!).Address.ToString();
+                string network = Addresses.FirstOrDefault(a => a.Ip == local)?.Network ?? "LAN";
+                await Handle(client.GetStream(), remote.ToString(), network, ct);
+            }
+            catch (Exception ex) when (ex is SocketException or IOException or InvalidOperationException) { }
+        }
+    }
+
+    public async Task ServeBluetoothAsync(Stream transport, CancellationToken disconnected)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, disconnected);
+        await Handle(transport, "", "Bluetooth", stop.Token).ConfigureAwait(false);
+    }
+
+    async Task Handle(Stream transport, string ip, string network, CancellationToken stop)
     {
         bool acquired = false;
         Session? session = null;
-        using var tls = new SslStream(client.GetStream());
-        using var close = stop.Register(client.Dispose);
+        if (stop.IsCancellationRequested || !_slots.Wait(0)) return;
         try
         {
+            using var tls = new SslStream(transport);
+            using var close = stop.Register(transport.Dispose);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
             timeout.CancelAfter(TimeSpan.FromSeconds(12));
             var ct = timeout.Token;
-            client.NoDelay = true;
             await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
                 ServerCertificate = _identity.Certificate,
@@ -168,8 +185,6 @@ public sealed partial class BridgeServer
                 return;
             }
             await wire.Expect("accept", ct);
-            string local = ((IPEndPoint)client.Client.LocalEndPoint!).Address.ToString();
-            string network = Addresses.FirstOrDefault(a => a.Ip == local)?.Network ?? "LAN";
             lock (_gate)
             {
                 stop.ThrowIfCancellationRequested();
@@ -189,7 +204,6 @@ public sealed partial class BridgeServer
         }
         finally
         {
-            client.Dispose();
             if (session != null)
             {
                 session.Stop();

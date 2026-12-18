@@ -4,6 +4,17 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 
+if (args.Contains("--bluetooth"))
+{
+    for (int i = 0; i < 2; i++)
+    {
+        using var listener = new ClipBridge.BluetoothListener((_, _) => Task.CompletedTask);
+        await listener.StartAsync().WaitAsync(TimeSpan.FromSeconds(12));
+        Console.WriteLine("PASS secure RFCOMM registration");
+    }
+    return;
+}
+
 static LanAdapter Nic(uint id, string ip, NetworkInterfaceType type, string label) =>
     new(id, IPAddress.Parse(ip), type, label, label, true, true);
 var vpn = Nic(1, "10.90.0.1", NetworkInterfaceType.Ethernet, "VPN client");

@@ -1,5 +1,6 @@
 using Bridge.Core;
 using System.Text;
+using Windows.Networking.Sockets;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 string root = Directory.CreateTempSubdirectory("ClipBridge-").FullName;
@@ -31,6 +32,15 @@ BridgeServer Start()
     return host;
 }
 var server = Start();
+using var serial = new StreamSocketListener();
+// Exercise the WinRT stream adapter over an isolated loopback connection.
+// Do not require a Bluetooth radio or paired hardware in CI.
+serial.ConnectionReceived += async (_, args) =>
+{
+    using var socket = args.Socket;
+    using var stream = new ClipBridge.BluetoothListener.Duplex(socket);
+    await server.ServeBluetoothAsync(stream, CancellationToken.None);
+};
 try
 {
     Console.WriteLine(server.ListeningPort);
@@ -39,6 +49,10 @@ try
         if (command == "exit") break;
         switch (command)
         {
+            case "serial":
+                await serial.BindEndpointAsync(new Windows.Networking.HostName("127.0.0.1"), "");
+                Console.WriteLine(serial.Information.LocalPort);
+                continue;
             case "pause": server.SetPaused(true); break;
             case "resume": server.SetPaused(false); break;
             case "tie": if (!server.SendClip(new("Windows"))) throw new Exception("Offline"); break;
