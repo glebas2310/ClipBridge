@@ -59,7 +59,7 @@ jobs:
       - name: Android SDK
         run: |
           chmod +x gradlew
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
       - name: Tests
         run: ./gradlew testDebugUnitTest
       - name: Build installable APK
