@@ -2,9 +2,18 @@
 
 Общий буфер обмена и передача файлов между **Windows 10/11 x64** и **Android 8+**. Устройства соединяются напрямую по Wi-Fi, Ethernet или Bluetooth. Интернет и аккаунт для работы приложения не нужны.
 
+## Установка
+
+Откройте [последний релиз ClipBridge](https://github.com/glebas2310/ClipBridge/releases/latest) и разверните список **Assets**.
+
+- **Windows 10/11 x64** — скачайте [ClipBridge.exe](https://github.com/glebas2310/ClipBridge/releases/latest/download/ClipBridge.exe) и запустите его. Установка не требуется.
+- **Android 8+** — скачайте [ClipBridge.apk](https://github.com/glebas2310/ClipBridge/releases/latest/download/ClipBridge.apk) на телефон, откройте файл и нажмите **Установить**.
+
+Архивы **Source code** нужны только для работы с исходниками.
+
 ## Как подключить
 
-1. Установите ClipBridge на компьютер и телефон. Сборки можно найти в разделе **Artifacts** [успешного запуска GitHub Actions](https://github.com/glebas2310/ClipBridge/actions/workflows/build.yml). Для Windows есть установщик и отдельный EXE, для Android — APK.
+1. Откройте ClipBridge на компьютере и телефоне.
 2. Подключите устройства к одному роутеру или подключите компьютер к точке доступа телефона.
 3. Откройте **Устройства** и отсканируйте телефоном QR-код с компьютера. Можно также выбрать ПК из списка или ввести его IP.
 4. Сравните шесть цифр на экранах. Если они совпадают, подтвердите подключение на обоих устройствах.
